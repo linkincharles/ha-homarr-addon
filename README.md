@@ -17,7 +17,8 @@ Repositório de add-on para instalar o [**Homarr v2**](https://github.com/homarr
 
 ## Recursos incluídos
 
-- Baseado na imagem oficial [`ghcr.io/homarr-labs/homarr`](https://github.com/homarr-labs/homarr) (`amd64` e `aarch64`).
+- **Imagens pré-compiladas multi-arquitetura (`ghcr.io`)**: instalação rápida em `amd64` e `aarch64` sem precisar compilar localmente no Home Assistant.
+- **Atualização automática diária**: workflow no GitHub Actions verifica novas releases estáveis do [`homarr-labs/homarr`](https://github.com/homarr-labs/homarr), testa o container, publica a nova imagem multi-arch no GHCR e atualiza o repositório automaticamente.
 - **Geração automática de `SECRET_ENCRYPTION_KEY`**: se não informada na configuração, o add-on gera e persiste a chave automaticamente em `/data/secret_encryption_key`.
 - **Persistência compatível com Backups do Home Assistant**: banco SQLite, Redis e certificados ficam salvos em `/data/appdata`.
 - **Integração opcional com Docker**: basta desativar o *Modo de proteção* na página do add-on se desejar monitorar/gerenciar containers do host.

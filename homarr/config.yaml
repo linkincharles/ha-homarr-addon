@@ -3,6 +3,7 @@ version: "2.17.1"
 slug: homarr
 description: Dashboard moderno e personalizável para seus serviços e aplicativos (Homarr v2)
 url: https://github.com/linkincharles/ha-homarr-addon
+image: ghcr.io/linkincharles/ha-homarr-addon
 arch:
   - amd64
   - aarch64
