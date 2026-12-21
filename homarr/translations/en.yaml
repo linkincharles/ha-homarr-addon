@@ -1,0 +1,22 @@
+configuration:
+  secret_encryption_key:
+    name: Secret Encryption Key (SECRET_ENCRYPTION_KEY)
+    description: >-
+      Optional. 64-character hex string (openssl rand -hex 32).
+      If left empty, a key is automatically generated and persisted in /data.
+  log_level:
+    name: Log Level
+    description: Controls Homarr log verbosity.
+  base_url:
+    name: Public URL (BASE_URL)
+    description: >-
+      Optional. Public HTTP(S) URL used behind a reverse proxy or for OIDC/MCP
+      (e.g., https://homarr.example.com).
+  disable_ipv6:
+    name: Disable IPv6
+    description: Forces Homarr's internal Nginx server to listen on IPv4 only.
+  tz:
+    name: Timezone (TZ)
+    description: Container timezone (e.g., America/Sao_Paulo or UTC).
+network:
+  7575/tcp: Homarr Web UI port

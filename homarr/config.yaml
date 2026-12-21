@@ -1,0 +1,27 @@
+name: Homarr
+version: "2.17.1"
+slug: homarr
+description: Dashboard moderno e personalizável para seus serviços e aplicativos (Homarr v2)
+url: https://github.com/linkincharles/ha-homarr-addon
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+docker_api: true
+webui: http://[HOST]:[PORT:7575]
+watchdog: http://[HOST]:[PORT:7575]/api/health/live
+ports:
+  7575/tcp: 7575
+ports_description:
+  7575/tcp: Interface web do Homarr
+options:
+  log_level: info
+  disable_ipv6: false
+  tz: America/Sao_Paulo
+schema:
+  secret_encryption_key: password?
+  log_level: list(debug|info|warn|error)
+  base_url: url?
+  disable_ipv6: bool
+  tz: str?

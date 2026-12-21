@@ -1,0 +1,22 @@
+configuration:
+  secret_encryption_key:
+    name: Chave de criptografia (SECRET_ENCRYPTION_KEY)
+    description: >-
+      Opcional. Chave hexadecimal de 64 caracteres (openssl rand -hex 32).
+      Se deixada vazia, será gerada e salva automaticamente em /data.
+  log_level:
+    name: Nível de log
+    description: Controla a verbosidade dos logs do Homarr.
+  base_url:
+    name: URL pública (BASE_URL)
+    description: >-
+      Opcional. Endereço público completo usado atrás de proxy reverso ou OIDC
+      (ex.: https://homarr.seudominio.com).
+  disable_ipv6:
+    name: Desativar IPv6
+    description: Força o Nginx interno do Homarr a escutar apenas em IPv4.
+  tz:
+    name: Fuso horário (TZ)
+    description: "Fuso horário do container (ex.: America/Sao_Paulo)."
+network:
+  7575/tcp: Porta da interface web do Homarr

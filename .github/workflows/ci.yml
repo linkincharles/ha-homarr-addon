@@ -1,0 +1,49 @@
+name: Validate Add-on
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate YAML files
+        run: |
+          python3 -c "
+          import yaml, glob
+          files = ['repository.yaml'] + glob.glob('homarr/**/*.yaml', recursive=True)
+          for f in files:
+              data = yaml.safe_load(open(f, encoding='utf-8'))
+              assert isinstance(data, dict), f
+              print('Valid YAML:', f)
+          "
+
+      - name: Validate shell script syntax
+        run: sh -n homarr/ha-entrypoint.sh
+
+      - name: Build add-on Docker image
+        run: docker build -t ha-homarr-test:local ./homarr
+
+      - name: Smoke test add-on startup and persistence
+        run: |
+          mkdir -p /tmp/ha-data
+          printf '{"log_level":"info","disable_ipv6":false,"tz":"America/Sao_Paulo"}\n' > /tmp/ha-data/options.json
+          docker run -d --name homarr-smoke -p 7575:7575 -v /tmp/ha-data:/data ha-homarr-test:local
+          for i in $(seq 1 60); do
+            if curl -fsS -I http://127.0.0.1:7575/api/health/live >/dev/null 2>&1; then
+              echo "Homarr is healthy after ${i}s!"
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS -I http://127.0.0.1:7575/api/health/live
+          test -s /tmp/ha-data/secret_encryption_key
+          test -s /tmp/ha-data/appdata/db/db.sqlite
+          echo "Verified key persistence and SQLite DB in /data!"
+          docker logs --tail 30 homarr-smoke
+          docker rm -f homarr-smoke

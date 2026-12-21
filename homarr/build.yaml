@@ -1,0 +1,8 @@
+build_from:
+  amd64: ghcr.io/homarr-labs/homarr:v2.17.1
+  aarch64: ghcr.io/homarr-labs/homarr:v2.17.1
+labels:
+  org.opencontainers.image.title: Homarr Home Assistant Add-on
+  org.opencontainers.image.description: Dashboard moderno e personalizável para Home Assistant baseado no homarr-labs/homarr
+  org.opencontainers.image.source: https://github.com/linkincharles/ha-homarr-addon
+  org.opencontainers.image.licenses: Apache-2.0
