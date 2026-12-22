@@ -1,0 +1,16 @@
+configuration:
+  enable_ssl:
+    name: Enable internal HTTPS (ENABLE_SSL)
+    description: "Enables HTTPS in Termix's internal Nginx server (port 8443). Keep disabled behind a reverse proxy or on local HTTP."
+  ssl_domain:
+    name: SSL Domain (SSL_DOMAIN)
+    description: "Optional. Domain used for the self-signed certificate when internal HTTPS is enabled."
+  base_path:
+    name: Base Path (BASE_PATH)
+    description: "Optional. URL path prefix if served under a subpath behind a reverse proxy (e.g., /termix)."
+  tz:
+    name: Timezone (TZ)
+    description: "Container timezone (e.g., America/Sao_Paulo or UTC)."
+network:
+  8080/tcp: Termix HTTP Web UI port
+  8443/tcp: Termix internal HTTPS port (optional)

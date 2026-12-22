@@ -1,0 +1,8 @@
+build_from:
+  amd64: ghcr.io/termix-ssh/termix:26.12.2
+  aarch64: ghcr.io/termix-ssh/termix:26.12.2
+labels:
+  org.opencontainers.image.title: Termix Home Assistant Add-on
+  org.opencontainers.image.description: Gerenciador de servidores SSH, terminal web e SFTP para Home Assistant baseado no termix-ssh/termix
+  org.opencontainers.image.source: https://github.com/linkincharles/ha-homarr-addon
+  org.opencontainers.image.licenses: Apache-2.0

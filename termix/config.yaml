@@ -1,0 +1,27 @@
+name: Termix
+version: "26.12.2"
+slug: termix
+description: Gerenciador de servidores SSH, terminal web, SFTP e túneis self-hosted (Termix)
+url: https://github.com/linkincharles/ha-homarr-addon
+image: ghcr.io/linkincharles/ha-homarr-addon/termix
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+webui: http://[HOST]:[PORT:8080]
+watchdog: http://[HOST]:[PORT:8080]/health
+ports:
+  8080/tcp: 8080
+  8443/tcp: null
+ports_description:
+  8080/tcp: Interface web HTTP do Termix
+  8443/tcp: Interface web HTTPS interna do Termix (opcional, se enable_ssl estiver ativo)
+options:
+  enable_ssl: false
+  tz: America/Sao_Paulo
+schema:
+  enable_ssl: bool
+  ssl_domain: str?
+  base_path: str?
+  tz: str?

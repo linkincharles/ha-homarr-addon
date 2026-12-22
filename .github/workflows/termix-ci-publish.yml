@@ -1,0 +1,117 @@
+name: Validate and Publish Termix Add-on
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "termix/**"
+      - "repository.yaml"
+      - ".github/workflows/termix-ci-publish.yml"
+  pull_request:
+    paths:
+      - "termix/**"
+      - "repository.yaml"
+      - ".github/workflows/termix-ci-publish.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  validate-and-test:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate YAML files and extract version
+        id: meta
+        run: |
+          python3 - <<'EOF'
+          import yaml, glob, os
+          files = ['repository.yaml'] + glob.glob('termix/**/*.yaml', recursive=True)
+          for f in files:
+              data = yaml.safe_load(open(f, encoding='utf-8'))
+              assert isinstance(data, dict), f
+              print('Valid YAML:', f)
+          cfg = yaml.safe_load(open('termix/config.yaml', encoding='utf-8'))
+          version = str(cfg['version']).strip()
+          assert version, 'Missing version in termix/config.yaml'
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f"version={version}\n")
+          print('Add-on version:', version)
+          EOF
+
+      - name: Validate shell script syntax
+        run: sh -n termix/ha-entrypoint.sh
+
+      - name: Build Termix add-on Docker image (amd64)
+        run: docker build -t ha-termix-test:local ./termix
+
+      - name: Smoke test Termix startup and persistence
+        run: |
+          mkdir -p /tmp/ha-termix-data
+          printf '{"enable_ssl":false,"tz":"America/Sao_Paulo"}\n' > /tmp/ha-termix-data/options.json
+          docker run -d --name termix-smoke -p 8080:8080 -v /tmp/ha-termix-data:/data ha-termix-test:local
+          HEALTHY=false
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then
+              echo "Termix is healthy after ${i} checks!"
+              HEALTHY=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$HEALTHY" != "true" ]; then
+            echo "Termix failed to become healthy!"
+            docker logs termix-smoke
+            docker rm -f termix-smoke
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:8080/health
+          echo ""
+          ls -la /tmp/ha-termix-data/termix
+          test -s /tmp/ha-termix-data/termix/db.sqlite -o -s /tmp/ha-termix-data/termix/db.sqlite.encrypted
+          echo "Verified Termix database persistence in /data/termix!"
+          docker logs --tail 30 termix-smoke
+          docker rm -f termix-smoke
+
+  publish:
+    needs: validate-and-test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./termix
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/termix:${{ needs.validate-and-test.outputs.version }}
+            ghcr.io/${{ github.repository }}/termix:latest
+          labels: |
+            org.opencontainers.image.title=Termix Home Assistant Add-on
+            org.opencontainers.image.description=Gerenciador de servidores SSH, terminal web e SFTP para Home Assistant baseado no termix-ssh/termix
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.validate-and-test.outputs.version }}
+            org.opencontainers.image.licenses=Apache-2.0

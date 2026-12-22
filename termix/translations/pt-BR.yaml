@@ -1,0 +1,16 @@
+configuration:
+  enable_ssl:
+    name: Ativar HTTPS interno (ENABLE_SSL)
+    description: "Ativa HTTPS no Nginx interno do Termix (porta 8443). Deixe desativado se usar proxy reverso ou acesso HTTP local."
+  ssl_domain:
+    name: Domínio SSL (SSL_DOMAIN)
+    description: "Opcional. Domínio usado no certificado SSL quando o HTTPS interno estiver ativado."
+  base_path:
+    name: Caminho base (BASE_PATH)
+    description: "Opcional. Prefixo de URL se hospedado em subcaminho atrás de proxy reverso (ex.: /termix)."
+  tz:
+    name: Fuso horário (TZ)
+    description: "Fuso horário do container (ex.: America/Sao_Paulo)."
+network:
+  8080/tcp: Porta HTTP da interface web do Termix
+  8443/tcp: Porta HTTPS interna do Termix (opcional)

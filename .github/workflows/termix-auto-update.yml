@@ -1,0 +1,157 @@
+name: Auto-update Termix Upstream
+
+on:
+  schedule:
+    - cron: "15 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  update-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check latest stable Termix release
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CURRENT_VERSION="$(python3 -c "import yaml; print(str(yaml.safe_load(open('termix/config.yaml', encoding='utf-8'))['version']).strip())")"
+          LATEST_TAG="$(gh api repos/termix-ssh/termix/releases/latest --jq 'select(.draft == false and .prerelease == false) | .tag_name')"
+          LATEST_VERSION="${LATEST_TAG#v}"
+
+          echo "Current version: ${CURRENT_VERSION}"
+          echo "Latest upstream: ${LATEST_VERSION} (${LATEST_TAG})"
+
+          if [ -z "${LATEST_VERSION}" ] || [ "${CURRENT_VERSION}" = "${LATEST_VERSION}" ]; then
+            echo "Already up to date."
+            echo "update_needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Termix publishes GHCR tags without the leading 'v' (e.g., 26.12.2)
+          if ! docker manifest inspect "ghcr.io/termix-ssh/termix:${LATEST_VERSION}" >/dev/null 2>&1; then
+            echo "Upstream Docker image ghcr.io/termix-ssh/termix:${LATEST_VERSION} not available yet. Skipping."
+            echo "update_needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "update_needed=true" >> "$GITHUB_OUTPUT"
+          echo "version=${LATEST_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${LATEST_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Update Termix add-on files to new version
+        if: steps.check.outputs.update_needed == 'true'
+        env:
+          NEW_VERSION: ${{ steps.check.outputs.version }}
+          NEW_TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          python3 - <<'EOF'
+          import os, re, pathlib
+
+          ver = os.environ['NEW_VERSION']
+          tag = os.environ['NEW_TAG']
+
+          # 1. termix/config.yaml
+          p = pathlib.Path('termix/config.yaml')
+          text = p.read_text(encoding='utf-8')
+          text = re.sub(r'(?m)^version:\s*["\']?[^"\'\n]+["\']?$', f'version: "{ver}"', text, count=1)
+          p.write_text(text, encoding='utf-8')
+
+          # 2. termix/build.yaml
+          p = pathlib.Path('termix/build.yaml')
+          text = p.read_text(encoding='utf-8')
+          text = re.sub(r'ghcr\.io/termix-ssh/termix:[^\s]+', f'ghcr.io/termix-ssh/termix:{ver}', text)
+          p.write_text(text, encoding='utf-8')
+
+          # 3. termix/Dockerfile
+          p = pathlib.Path('termix/Dockerfile')
+          text = p.read_text(encoding='utf-8')
+          text = re.sub(r'ghcr\.io/termix-ssh/termix:[^\s]+', f'ghcr.io/termix-ssh/termix:{ver}', text)
+          p.write_text(text, encoding='utf-8')
+
+          # 4. termix/CHANGELOG.md
+          p = pathlib.Path('termix/CHANGELOG.md')
+          text = p.read_text(encoding='utf-8')
+          entry = (
+              f"## {ver}\n\n"
+              f"- Atualizado para `ghcr.io/termix-ssh/termix:{ver}` "
+              f"([notas de lançamento](https://github.com/termix-ssh/termix/releases/tag/{tag})).\n\n"
+          )
+          if f"## {ver}\n" not in text:
+              text = re.sub(r'(?m)^# Changelog\s*\n+', f"# Changelog\n\n{entry}", text, count=1)
+              p.write_text(text, encoding='utf-8')
+          EOF
+
+      - name: Validate updated YAML and shell scripts
+        if: steps.check.outputs.update_needed == 'true'
+        run: |
+          python3 -c "import yaml, glob; [yaml.safe_load(open(f, encoding='utf-8')) for f in ['repository.yaml'] + glob.glob('termix/**/*.yaml', recursive=True)]"
+          sh -n termix/ha-entrypoint.sh
+
+      - name: Smoke test updated Termix image before publishing
+        if: steps.check.outputs.update_needed == 'true'
+        run: |
+          docker build -t ha-termix-update:test ./termix
+          mkdir -p /tmp/ha-termix-data-update
+          printf '{"enable_ssl":false,"tz":"America/Sao_Paulo"}\n' > /tmp/ha-termix-data-update/options.json
+          docker run -d --name termix-update-smoke -p 8080:8080 -v /tmp/ha-termix-data-update:/data ha-termix-update:test
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then
+              echo "Updated Termix is healthy!"
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8080/health
+          test -s /tmp/ha-termix-data-update/termix/db.sqlite -o -s /tmp/ha-termix-data-update/termix/db.sqlite.encrypted
+          docker rm -f termix-update-smoke
+
+      - name: Set up QEMU
+        if: steps.check.outputs.update_needed == 'true'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        if: steps.check.outputs.update_needed == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: steps.check.outputs.update_needed == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch image to GHCR
+        if: steps.check.outputs.update_needed == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./termix
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/termix:${{ steps.check.outputs.version }}
+            ghcr.io/${{ github.repository }}/termix:latest
+          labels: |
+            org.opencontainers.image.title=Termix Home Assistant Add-on
+            org.opencontainers.image.description=Gerenciador de servidores SSH, terminal web e SFTP para Home Assistant baseado no termix-ssh/termix
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.check.outputs.version }}
+            org.opencontainers.image.licenses=Apache-2.0
+
+      - name: Commit and push updated Termix metadata
+        if: steps.check.outputs.update_needed == 'true'
+        env:
+          NEW_TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add termix/config.yaml termix/build.yaml termix/Dockerfile termix/CHANGELOG.md
+          git commit -m "chore(termix): update to ${NEW_TAG}"
+          git push origin main
