@@ -1,0 +1,156 @@
+name: Auto-update go2rtc Upstream
+
+on:
+  schedule:
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  update-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check latest stable go2rtc release
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CURRENT_VERSION="$(python3 -c "import yaml; print(str(yaml.safe_load(open('go2rtc/config.yaml', encoding='utf-8'))['version']).strip())")"
+          LATEST_TAG="$(gh api repos/AlexxIT/go2rtc/releases/latest --jq 'select(.draft == false and .prerelease == false) | .tag_name')"
+          LATEST_VERSION="${LATEST_TAG#v}"
+
+          echo "Current version: ${CURRENT_VERSION}"
+          echo "Latest upstream: ${LATEST_VERSION} (${LATEST_TAG})"
+
+          if [ -z "${LATEST_VERSION}" ] || [ "${CURRENT_VERSION}" = "${LATEST_VERSION}" ]; then
+            echo "Already up to date."
+            echo "update_needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if ! docker manifest inspect "ghcr.io/alexxit/go2rtc:${LATEST_VERSION}" >/dev/null 2>&1; then
+            echo "Upstream Docker image ghcr.io/alexxit/go2rtc:${LATEST_VERSION} not available yet. Skipping."
+            echo "update_needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "update_needed=true" >> "$GITHUB_OUTPUT"
+          echo "version=${LATEST_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${LATEST_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Update go2rtc add-on files to new version
+        if: steps.check.outputs.update_needed == 'true'
+        env:
+          NEW_VERSION: ${{ steps.check.outputs.version }}
+          NEW_TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          python3 - <<'EOF'
+          import os, re, pathlib
+
+          ver = os.environ['NEW_VERSION']
+          tag = os.environ['NEW_TAG']
+
+          # 1. go2rtc/config.yaml
+          p = pathlib.Path('go2rtc/config.yaml')
+          text = p.read_text(encoding='utf-8')
+          text = re.sub(r'(?m)^version:\s*["\']?[^"\'\n]+["\']?$', f'version: "{ver}"', text, count=1)
+          p.write_text(text, encoding='utf-8')
+
+          # 2. go2rtc/build.yaml
+          p = pathlib.Path('go2rtc/build.yaml')
+          text = p.read_text(encoding='utf-8')
+          text = re.sub(r'ghcr\.io/alexxit/go2rtc:[^\s]+', f'ghcr.io/alexxit/go2rtc:{ver}', text)
+          p.write_text(text, encoding='utf-8')
+
+          # 3. go2rtc/Dockerfile
+          p = pathlib.Path('go2rtc/Dockerfile')
+          text = p.read_text(encoding='utf-8')
+          text = re.sub(r'ghcr\.io/alexxit/go2rtc:[^\s]+', f'ghcr.io/alexxit/go2rtc:{ver}', text)
+          p.write_text(text, encoding='utf-8')
+
+          # 4. go2rtc/CHANGELOG.md
+          p = pathlib.Path('go2rtc/CHANGELOG.md')
+          text = p.read_text(encoding='utf-8')
+          entry = (
+              f"## {ver}\n\n"
+              f"- Atualizado para `ghcr.io/alexxit/go2rtc:{ver}` "
+              f"([notas de lançamento](https://github.com/AlexxIT/go2rtc/releases/tag/{tag})).\n\n"
+          )
+          if f"## {ver}\n" not in text:
+              text = re.sub(r'(?m)^# Changelog\s*\n+', f"# Changelog\n\n{entry}", text, count=1)
+              p.write_text(text, encoding='utf-8')
+          EOF
+
+      - name: Validate updated YAML and shell scripts
+        if: steps.check.outputs.update_needed == 'true'
+        run: |
+          python3 -c "import yaml, glob; [yaml.safe_load(open(f, encoding='utf-8')) for f in ['repository.yaml'] + glob.glob('go2rtc/**/*.yaml', recursive=True)]"
+          bash -n go2rtc/ha-entrypoint.sh
+
+      - name: Smoke test updated go2rtc image before publishing
+        if: steps.check.outputs.update_needed == 'true'
+        run: |
+          docker build -t ha-go2rtc-update:test ./go2rtc
+          mkdir -p /tmp/ha-go2rtc-data-update
+          printf '{"log_level":"info","tz":"America/Sao_Paulo"}\n' > /tmp/ha-go2rtc-data-update/options.json
+          docker run -d --name go2rtc-update-smoke -p 1984:1984 -p 8554:8554 -v /tmp/ha-go2rtc-data-update:/data ha-go2rtc-update:test
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:1984/api >/dev/null 2>&1; then
+              echo "Updated go2rtc is healthy!"
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:1984/api
+          test -s /tmp/ha-go2rtc-data-update/go2rtc.yaml
+          docker rm -f go2rtc-update-smoke
+
+      - name: Set up QEMU
+        if: steps.check.outputs.update_needed == 'true'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        if: steps.check.outputs.update_needed == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: steps.check.outputs.update_needed == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch image to GHCR
+        if: steps.check.outputs.update_needed == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./go2rtc
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/go2rtc:${{ steps.check.outputs.version }}
+            ghcr.io/${{ github.repository }}/go2rtc:latest
+          labels: |
+            org.opencontainers.image.title=go2rtc Home Assistant Add-on
+            org.opencontainers.image.description=Proxy e restreamer RTSP/WebRTC/HLS para câmeras IP baseado no AlexxIT/go2rtc
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.check.outputs.version }}
+            org.opencontainers.image.licenses=MIT
+
+      - name: Commit and push updated go2rtc metadata
+        if: steps.check.outputs.update_needed == 'true'
+        env:
+          NEW_TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add go2rtc/config.yaml go2rtc/build.yaml go2rtc/Dockerfile go2rtc/CHANGELOG.md
+          git commit -m "chore(go2rtc): update to ${NEW_TAG}"
+          git push origin main

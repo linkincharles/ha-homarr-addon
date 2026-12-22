@@ -1,0 +1,118 @@
+name: Validate and Publish go2rtc Add-on
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "go2rtc/**"
+      - "repository.yaml"
+      - ".github/workflows/go2rtc-ci-publish.yml"
+  pull_request:
+    paths:
+      - "go2rtc/**"
+      - "repository.yaml"
+      - ".github/workflows/go2rtc-ci-publish.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  validate-and-test:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate YAML files and extract version
+        id: meta
+        run: |
+          python3 - <<'EOF'
+          import yaml, glob, os
+          files = ['repository.yaml'] + glob.glob('go2rtc/**/*.yaml', recursive=True)
+          for f in files:
+              data = yaml.safe_load(open(f, encoding='utf-8'))
+              assert isinstance(data, dict), f
+              print('Valid YAML:', f)
+          cfg = yaml.safe_load(open('go2rtc/config.yaml', encoding='utf-8'))
+          version = str(cfg['version']).strip()
+          assert version, 'Missing version in go2rtc/config.yaml'
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f"version={version}\n")
+          print('Add-on version:', version)
+          EOF
+
+      - name: Validate shell script syntax
+        run: bash -n go2rtc/ha-entrypoint.sh
+
+      - name: Build go2rtc add-on Docker image (amd64)
+        run: docker build -t ha-go2rtc-test:local ./go2rtc
+
+      - name: Smoke test go2rtc startup, API, RTSP, and persistence
+        run: |
+          mkdir -p /tmp/ha-go2rtc-data
+          printf '{"log_level":"info","tz":"America/Sao_Paulo"}\n' > /tmp/ha-go2rtc-data/options.json
+          docker run -d --name go2rtc-smoke -p 1984:1984 -p 8554:8554 -v /tmp/ha-go2rtc-data:/data ha-go2rtc-test:local
+          HEALTHY=false
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:1984/api >/dev/null 2>&1; then
+              echo "go2rtc is healthy after ${i} checks!"
+              HEALTHY=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$HEALTHY" != "true" ]; then
+            echo "go2rtc failed to become healthy!"
+            docker logs go2rtc-smoke
+            docker rm -f go2rtc-smoke
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:1984/api
+          echo ""
+          curl -fsS http://127.0.0.1:1984/api/config | head -n 5
+          test -s /tmp/ha-go2rtc-data/go2rtc.yaml
+          # Verify RTSP server port 8554 is accepting TCP connections
+          python3 -c "import socket; s = socket.create_connection(('127.0.0.1', 8554), timeout=5); s.close(); print('RTSP 8554 reachable!')"
+          docker logs --tail 30 go2rtc-smoke
+          docker rm -f go2rtc-smoke
+
+  publish:
+    needs: validate-and-test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./go2rtc
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/go2rtc:${{ needs.validate-and-test.outputs.version }}
+            ghcr.io/${{ github.repository }}/go2rtc:latest
+          labels: |
+            org.opencontainers.image.title=go2rtc Home Assistant Add-on
+            org.opencontainers.image.description=Proxy e restreamer RTSP/WebRTC/HLS para câmeras IP baseado no AlexxIT/go2rtc
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.validate-and-test.outputs.version }}
+            org.opencontainers.image.licenses=MIT

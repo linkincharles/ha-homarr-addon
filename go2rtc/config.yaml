@@ -1,0 +1,35 @@
+name: go2rtc
+version: "1.11.0"
+slug: go2rtc
+description: Proxy e restreamer RTSP/WebRTC/HLS para câmeras IP (1 conexão na câmera, múltiplas conexões simultâneas)
+url: https://github.com/linkincharles/ha-homarr-addon
+image: ghcr.io/linkincharles/ha-homarr-addon/go2rtc
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+ingress: true
+ingress_port: 1984
+panel_icon: mdi:cctv
+panel_title: go2rtc
+webui: http://[HOST]:[PORT:1984]
+watchdog: http://[HOST]:[PORT:1984]/api
+ports:
+  1984/tcp: 1984
+  8554/tcp: 8554
+  8555/tcp: 8555
+  8555/udp: 8555
+ports_description:
+  1984/tcp: Interface web e API HTTP do go2rtc
+  8554/tcp: Servidor RTSP (restream para múltiplos clientes)
+  8555/tcp: WebRTC (TCP)
+  8555/udp: WebRTC (UDP)
+options:
+  log_level: info
+  tz: America/Sao_Paulo
+schema:
+  log_level: list(trace|debug|info|warn|error)
+  rtsp_username: str?
+  rtsp_password: password?
+  tz: str?

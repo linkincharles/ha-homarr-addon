@@ -1,0 +1,8 @@
+build_from:
+  amd64: ghcr.io/alexxit/go2rtc:1.11.0
+  aarch64: ghcr.io/alexxit/go2rtc:1.11.0
+labels:
+  org.opencontainers.image.title: go2rtc Home Assistant Add-on
+  org.opencontainers.image.description: Proxy e restreamer RTSP/WebRTC/HLS para câmeras IP baseado no AlexxIT/go2rtc
+  org.opencontainers.image.source: https://github.com/linkincharles/ha-homarr-addon
+  org.opencontainers.image.licenses: MIT

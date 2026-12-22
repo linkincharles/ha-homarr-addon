@@ -10,6 +10,7 @@ Repositório de add-ons para **Home Assistant OS** e **Home Assistant Supervised
 | :--- | :--- | :---: | :--- |
 | [**Homarr**](./homarr/DOCS.md) | Dashboard moderno e personalizável para seus serviços e aplicativos (v2) | `7575` | [`homarr-labs/homarr`](https://github.com/homarr-labs/homarr) |
 | [**Termix**](./termix/DOCS.md) | Gerenciador de servidores SSH, terminal web, SFTP e túneis self-hosted | `8080` | [`termix-ssh/termix`](https://github.com/termix-ssh/termix) |
+| [**go2rtc**](./go2rtc/DOCS.md) | Proxy e restreamer RTSP/WebRTC/HLS para câmeras IP (Yoosee, ONVIF, etc.) | `1984` / `8554` | [`AlexxIT/go2rtc`](https://github.com/AlexxIT/go2rtc) |
 
 ## Instalação no Home Assistant
 

@@ -1,0 +1,18 @@
+configuration:
+  log_level:
+    name: Nível de log
+    description: "Controla a verbosidade dos logs do go2rtc."
+  rtsp_username:
+    name: Usuário RTSP (opcional)
+    description: "Opcional. Define um usuário para proteger o acesso ao servidor RTSP (porta 8554)."
+  rtsp_password:
+    name: Senha RTSP (opcional)
+    description: "Opcional. Define uma senha para proteger o acesso ao servidor RTSP (porta 8554)."
+  tz:
+    name: Fuso horário (TZ)
+    description: "Fuso horário do container (ex.: America/Sao_Paulo)."
+network:
+  1984/tcp: Interface web e API HTTP do go2rtc
+  8554/tcp: Servidor RTSP (restream para múltiplos clientes)
+  8555/tcp: WebRTC (TCP)
+  8555/udp: WebRTC (UDP)

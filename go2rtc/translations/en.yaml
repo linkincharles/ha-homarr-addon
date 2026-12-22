@@ -1,0 +1,18 @@
+configuration:
+  log_level:
+    name: Log Level
+    description: "Controls go2rtc log verbosity."
+  rtsp_username:
+    name: RTSP Username (optional)
+    description: "Optional. Sets a username to protect the RTSP restream server (port 8554)."
+  rtsp_password:
+    name: RTSP Password (optional)
+    description: "Optional. Sets a password to protect the RTSP restream server (port 8554)."
+  tz:
+    name: Timezone (TZ)
+    description: "Container timezone (e.g., America/Sao_Paulo or UTC)."
+network:
+  1984/tcp: go2rtc Web UI and HTTP API
+  8554/tcp: RTSP restream server
+  8555/tcp: WebRTC (TCP)
+  8555/udp: WebRTC (UDP)
